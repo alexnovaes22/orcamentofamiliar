@@ -134,6 +134,8 @@ input.name{width:100%;min-width:160px;padding:6px 8px;border:1px solid var(--lin
 @media (max-width:640px){.lembrete{padding:0 10px}}
 table.conf td,table.conf th{padding:8px 10px;vertical-align:top}table.conf th{text-align:left}table.conf th.r{text-align:right}table.conf input.v{width:120px}table.fat input.v{width:100%;min-width:0;box-sizing:border-box;padding:6px 6px}
 table.fat{table-layout:fixed;min-width:860px}table.fat th{text-align:left}table.fat th.r{text-align:right}table.fat td{overflow:hidden;text-overflow:ellipsis;padding:4px 8px}table.fat th{padding:8px}table.fat input.name{min-width:0!important;width:100%}
+.fechou{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--soft,#f4f6f8);cursor:pointer;flex-wrap:wrap}
+.fechou:hover{filter:brightness(.97)}
 .fluxo{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.95rem;margin-top:4px}
 .cards3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin-bottom:16px}
 .mcard{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
@@ -712,6 +714,16 @@ async function carregarFaturasRecentes(){const ms=[];for(let k=-4;k<=1;k++)ms.pu
 function humor(v){return v<0?{cor:"#C0392B",txt:"Mês no vermelho",boca:"M8.2 16.6 Q12 13.4 15.8 16.6"}:v<300?{cor:"#E0A800",txt:"Mês apertado",boca:"M8.4 15.4 H15.6"}:{cor:"#2E9D57",txt:"Mês tranquilo",boca:"M8.2 14 Q12 17.8 15.8 14"}}
 function carinha(v,tam=28){const h=humor(v);return `<svg class="carinha" width="${tam}" height="${tam}" viewBox="0 0 24 24" role="img" aria-label="${h.txt}"><title>${h.txt}</title><circle cx="12" cy="12" r="11" fill="${h.cor}"/><circle cx="8.6" cy="9.6" r="1.35" fill="#fff"/><circle cx="15.4" cy="9.6" r="1.35" fill="#fff"/><path d="${h.boca}" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/></svg>`}
 function corSaldo(v){return v<0?"var(--red)":v<300?"#B9782A":"var(--green)"}
+/* resultado de um mês qualquer (Rendas e Gastos mostram o do mês escolhido) */
+function fluxoMes(m){
+  const R=rendasMes(m),G=gastosMes(m),saldo=r2(R.liquido-G.total),RS=reservaMes(m),caixa=r2(saldo+RS.resgate-RS.aporte);
+  return {R,G,saldo,RS,caixa,html:`<div class="fluxo"><span>Renda principal <b>${brl0(R.principal)}</b></span><span>+ complementar <b>${brl0(R.complementar)}</b></span><span>− gastos <b>${brl0(G.total)}</b></span><span>= resultado <b class="${saldo<0?"neg":"pos"}">${brl0(saldo)}</b></span>${RS.resgate||RS.aporte?`<span>${RS.resgate?`+ retirado da reserva <b>${brl0(RS.resgate)}</b>`:""}${RS.aporte?` − guardado <b>${brl0(RS.aporte)}</b>`:""}</span><span>= saldo final <b class="${caixa<0?"neg":"pos"}">${brl0(caixa)}</b></span>`:""}</div>`};
+}
+function barraMes(m){
+  const F=fluxoMes(m);if(!F.G.total&&!F.R.liquido)return "";
+  const fut=m>NOW,frase=F.saldo>=0?(fut?`previsão de sobrar ${brl0(F.saldo)}`:m===NOW?`até agora, sobram ${brl0(F.saldo)}`:`sobraram ${brl0(F.saldo)}`):(fut?`previsão de faltar ${brl0(-F.saldo)}`:m===NOW?`até agora, faltam ${brl0(-F.saldo)}`:`faltaram ${brl0(-F.saldo)}`);
+  return `<section class="panel resmes" style="padding:14px 18px;margin-bottom:14px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">${carinha(F.saldo,30)}<b style="font-size:1.1rem">Resultado de ${nomeMes(m)}: <span class="${F.saldo<0?"neg":"pos"}">${frase}</span></b></div>${F.html}</section>`;
+}
 function vInicio(){
   const atual=NOW,prox=[1,2,3].map(k=>previsao(addMes(atual,k))),Rh=rendasMes(atual),Gh=gastosMes(atual);
   /* mês de referência para o diagnóstico: o atual, se já tiver gastos; senão o anterior */
@@ -735,9 +747,11 @@ function vInicio(){
   if(comp2.length)alertas.push({n:"info",t:"Renda complementar com data para acabar",d:[...new Set(comp2)].join(", ")+"."});
   $("#view").innerHTML=`
   <section class="panel" style="padding:22px">
-    <h1 style="font-size:1.5rem;margin-bottom:6px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">${G.total?`${carinha(saldoRef,40)}<span>Em ${nomeMes(ref)}, ${saldoRef>=0?`<span class="pos">sobraram ${brl0(saldoRef)}</span>`:`<span class="neg">faltaram ${brl0(-saldoRef)}</span>`}</span>`:`Sem lançamentos em ${nomeMes(ref)}`}</h1>
+    <h1 style="font-size:1.5rem;margin-bottom:6px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">${G.total?`${carinha(saldoRef,40)}<span>Em ${nomeMes(ref)}${ref===atual?", até agora,":","} ${saldoRef>=0?`<span class="pos">${ref===atual?"sobram":"sobraram"} ${brl0(saldoRef)}</span>`:`<span class="neg">${ref===atual?"faltam":"faltaram"} ${brl0(-saldoRef)}</span>`}</span>`:`Sem lançamentos em ${nomeMes(ref)}`}</h1>
     <div class="fluxo"><span>Renda principal <b>${brl0(R.principal)}</b></span><span>+ complementar <b>${brl0(R.complementar)}</b></span><span>− gastos <b>${brl0(G.total)}</b></span><span>= resultado <b class="${saldoRef<0?"neg":"pos"}">${brl0(saldoRef)}</b></span>${RS.resgate||RS.aporte?`<span>${RS.resgate?`+ retirado da reserva <b>${brl0(RS.resgate)}</b>`:""}${RS.aporte?` − guardado <b>${brl0(RS.aporte)}</b>`:""}</span><span>= saldo final <b class="${caixa<0?"neg":"pos"}">${brl0(caixa)}</b></span>`:""}</div>
     <p class="small muted" style="margin-top:6px">${G.reemb?`Gastos de terceiros (${brl0(G.reemb)}) ficam fora. `:""}Reserva hoje: <b>${brl0(reservaSaldo())}</b>.</p>
+    ${(()=>{if(ref!==atual)return "";const ant=addMes(atual,-1);if(!mesTemDados(ant))return "";const F=fluxoMes(ant);
+      return `<div class="fechou clic" role="button" tabindex="0" data-vermes="${ant}" title="Ver o detalhamento de ${nomeMes(ant)}">${carinha(F.saldo,24)}<span><b>${Nome(ant)} fechou:</b> <span class="${F.saldo<0?"neg":"pos"}">${F.saldo>=0?`sobraram ${brl0(F.saldo)}`:`faltaram ${brl0(-F.saldo)}`}</span>${F.RS.resgate||F.RS.aporte?` · saldo final <b class="${F.caixa<0?"neg":"pos"}">${brl0(F.caixa)}</b>`:""} <span class="small muted">(renda ${brl0(F.R.liquido)} − gastos ${brl0(F.G.total)}) · ver detalhes ›</span></span></div>`})()}
   </section>
   <h2 style="margin:4px 0 10px">Próximos meses</h2>
   <div class="cards3">${prox.map(p=>`<div class="mcard clic" role="button" tabindex="0" data-irplano="${p.f}" title="Ver o detalhamento de ${Nome(p.f)}" style="border-top:5px solid ${corSaldo(p.saldo)}">
@@ -754,6 +768,7 @@ function vInicio(){
     ${cats.length?cats.map(([c,v])=>{const md=medCat[c],dif=md?Math.round((v/md-1)*100):null,pr=(R.principal||R.liquido)?v/(R.principal||R.liquido):0;return `<div class="catrow"><span class="dot" style="background:${CAT_COR[c]||"#999"}"></span><span class="nm">${esc(c)}</span><span class="bar"><span style="width:${Math.min(100,pr*100)}%;background:${CAT_COR[c]||"#999"}"></span></span><span class="num r">${brl0(v)}</span><span class="small muted r">${Math.round(pr*100)}% da renda principal</span><span class="small r" style="color:${dif>15?"var(--red)":dif<-15?"var(--green)":"var(--muted)"}">${dif==null?"":(dif>0?"+":"")+dif+"%"}</span></div>`}).join(""):'<p class="muted">Importe as faturas e lance os gastos para ver o diagnóstico.</p>'}
   </section>`;
   $$("[data-irplano]").forEach(c=>{const ir=()=>{PLANO_ABERTO=c.dataset.irplano;VIEW="plano";render();setTimeout(()=>document.querySelector(".mesrow.aberto")?.scrollIntoView({block:"center"}),50)};c.onclick=ir;c.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();ir()}}});
+  $$("[data-vermes]").forEach(el=>{const ir=async()=>{const [y,mo]=el.dataset.vermes.split("-").map(Number);ANO=y;MES=mo;VIEW="gastos";await fatCarregar(mk());render()};el.onclick=ir;el.onkeydown=e=>{if(e.key==="Enter")ir()}});
 }
 
 /* ---------- RENDAS ---------- */
@@ -805,7 +820,7 @@ function vRendas(){
   const holHTML=r=>`<details class="hol"><summary><span>${r.origem==="holerite"?"Holerite":r.origem==="manual"?"Informado por você":"Planilha antiga"}${r.tipo!=="salario"?` · ${r.tipo==="13"?"13º":"férias"}`:""}${r.status!=="confirmado"?" · previsto":""}</span><span class="small muted">bruto ${brl(r.bruto)} − descontos ${brl((r.descontos||[]).reduce((a,d)=>a+d.valor,0))}</span><span class="num"><b>${brl(r.liquido)}</b></span></summary>
     <div class="tw"><table><tbody>${(r.rubricas||[]).map(x=>`<tr><td>${esc(x.desc)}</td><td class="r num" style="color:${x.lado==="d"?"var(--red)":"inherit"}">${x.lado==="d"?"−":""}${brl(x.valor)}</td></tr>`).join("")||(r.descontos||[]).map(d=>`<tr><td>${esc(d.desc)}</td><td class="r num" style="color:var(--red)">−${brl(d.valor)}</td></tr>`).join("")}</tbody></table></div>
     <div class="row" style="padding:6px 0"><button class="btn sm" data-rdel="${r.id}">Remover</button>${r.confere&&!(r.confere.proventos&&r.confere.descontos&&r.confere.liquido)?'<span class="small neg">A soma das linhas não bateu com os totais do holerite: confira.</span>':(r.origem==="holerite"?'<span class="small pos">✓ Somas conferidas com os totais do holerite</span>':"")}</div></details>`;
-  $("#view").innerHTML=`
+  $("#view").innerHTML=`${barraMes(m)}
   <div class="sum4"><div><div class="k">Renda principal</div><div class="v">${brl0(R.principal)}</div><div class="small muted">holerites, Renata, 13º e férias</div></div>
     <div><div class="k">Renda complementar</div><div class="v">${brl0(R.complementar)}</div><div class="small muted">temporária</div></div>
     <div><div class="k">Movimento da reserva</div><div class="v">${(()=>{const r=reservaMes(m);return r.resgate||r.aporte?(r.resgate?"+"+brl0(r.resgate):"")+(r.aporte?" −"+brl0(r.aporte):""):"—"})()}</div><div class="small muted">não é renda</div></div>
@@ -918,7 +933,7 @@ function ligarFaturasPagar(m){
 async function vGastos(){
   const m=mk();await fatCarregar(m);if(VIEW!=="gastos"||m!==mk())return;
   const M=MM(m),G=gastosMes(m);
-  $("#view").innerHTML=`
+  $("#view").innerHTML=`${barraMes(m)}
   ${M.hist&&(FAT[m]?.itens||[]).length?`<div class="alert"><b>${Nome(m)} veio da planilha antiga e também tem faturas importadas.</b> Para não contar duas vezes, escolha a fonte dos gastos deste mês:
      <div class="row" style="margin-top:6px"><button class="btn sm ${!M.usarDetalhado?"primary":""}" id="gPlan">Usar os totais da planilha</button><button class="btn sm ${M.usarDetalhado?"primary":""}" id="gDet">Usar faturas + contas fixas + outros</button></div></div>`:""}
   <div class="sum4"><div><div class="k">Total de gastos</div><div class="v">${brl0(G.total)}</div></div>
