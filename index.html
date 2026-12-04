@@ -136,6 +136,9 @@ table.conf td,table.conf th{padding:8px 10px;vertical-align:top}table.conf th{te
 table.fat{table-layout:fixed;min-width:860px}table.fat th{text-align:left}table.fat th.r{text-align:right}table.fat td{overflow:hidden;text-overflow:ellipsis;padding:4px 8px}table.fat th{padding:8px}table.fat input.name{min-width:0!important;width:100%}
 .fechou{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--soft,#f4f6f8);cursor:pointer;flex-wrap:wrap}
 .fechou:hover{filter:brightness(.97)}
+.estreal{margin:6px 0;padding:6px 10px;border-radius:8px;background:var(--soft,#f4f6f8);font-size:.92rem}
+.estreal.neg{background:#FBEDEC}.estreal.pos{background:#EAF5EE}
+.msel{width:auto;font-size:.8rem;font-weight:400;padding:2px 6px;margin-left:8px;vertical-align:middle}
 .fluxo{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.95rem;margin-top:4px}
 .cards3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin-bottom:16px}
 .mcard{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
@@ -500,6 +503,7 @@ async function entrar(){
   $("#login").classList.add("hidden");$("#app").classList.remove("hidden");
   ANO=today.getFullYear();MES=today.getMonth()+1;
   const mig4=migrarV4();S.mes||={};S.fixas||=[];S.cfg||={};S.cfg.fontes||=FONTES_PADRAO.map(f=>({...f}));S.cfg.cnpjFonte||={};
+  S.cfg.fontes.forEach(f=>{if(f.mesSeguinte===undefined)f.mesSeguinte=f.id==="seed"});
   const mig5=migrarV5(),mig6=migrarMesadas();if(mig6)save();if(mig4||mig5){save();toast("Seus dados foram organizados no novo formato.")}
   $("#view").innerHTML='<p class="muted">Carregando…</p>';
   await restaurarFaturasBackup();await carregarFaturasRecentes();
@@ -579,6 +583,9 @@ function reservaSaldo(){const base=S.cfg.reserva||{saldo:0,mes:NOW};let t=Number
 const outraAtiva=(o,m)=>!o.ate||m<=o.ate;
 
 /* ---------- cálculos do mês ---------- */
+/* em que mês do orçamento entra o holerite: SEED paga no último dia e o dinheiro é usado no mês seguinte */
+const fonteObj=id=>(S.cfg.fontes||[]).find(f=>f.id===id)||{};
+const mesOrcHol=(ref,fonte,tipo)=>ref&&tipo==="salario"&&fonteObj(fonte).mesSeguinte?addMes(ref,1):ref;
 const fonteNome=id=>((S.cfg.fontes||[]).find(f=>f.id===id)||{}).nome||id;
 function rendasMes(m){
   const M=S.mes[m]||{},R={itens:[],liquido:0,bruto:0,desc:0,estimado:0,confirmado:0,principal:0,complementar:0};
@@ -814,10 +821,20 @@ function anoBrutoLiquido(){
   <p class="small muted">Os meses que vieram da planilha antiga têm os descontos somados em um único valor, sem o detalhe de cada linha.</p>`;
 }
 
+/* pergunta quando o mês já tem holerite do mesmo vínculo */
+function perguntarHolerite({f,tipo,mes,ja,novo}){return new Promise(ok=>{
+  const tot=ja.reduce((a,r)=>a+r.liquido,0),tn=tipo==="13"?"13º":tipo==="ferias"?"férias":"holerite";
+  const {dlg,fechar}=dlgBase(`<h2 style="margin:0 0 8px">${esc(Nome(mes))} já tem ${tn} da ${esc(fonteNome(f))}</h2>
+    <p>Já lançado: <b>${brl(tot)}</b>${ja.length>1?` (${ja.length} holerites)`:""}${ja[0].ref?`, referente a ${esc(nomeMes(ja[0].ref))}`:""}.<br>Este novo: <b>${brl(novo)}</b>.</p>
+    <p class="small muted">Se for o holerite de outro mês, escolha “Não guardar” e corrija o campo “Mês do orçamento”.</p>
+    <div class="row" style="justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" data-op="pular">Não guardar este</button><button class="btn" data-op="somar">Somar (é outro pagamento)</button><button class="btn primary" data-op="substituir">Substituir o anterior</button></div>`);
+  dlg.querySelectorAll("[data-op]").forEach(b=>b.onclick=()=>{fechar();ok(b.dataset.op)});dlg.addEventListener("cancel",()=>ok("pular"));
+})}
 function vRendas(){
   const m=mk(),M=MM(m),R=rendasMes(m),P=rendasPrevistas(m);
   const fontes=S.cfg.fontes||FONTES_PADRAO;
   const holHTML=r=>`<details class="hol"><summary><span>${r.origem==="holerite"?"Holerite":r.origem==="manual"?"Informado por você":"Planilha antiga"}${r.tipo!=="salario"?` · ${r.tipo==="13"?"13º":"férias"}`:""}${r.status!=="confirmado"?" · previsto":""}</span><span class="small muted">bruto ${brl(r.bruto)} − descontos ${brl((r.descontos||[]).reduce((a,d)=>a+d.valor,0))}</span><span class="num"><b>${brl(r.liquido)}</b></span></summary>
+    ${r.estimado!=null?(()=>{const d=r2(r.liquido-r.estimado);return `<div class="estreal ${d<0?"neg":d>0?"pos":""}">Estimado <b>${brl(r.estimado)}</b> → recebido <b>${brl(r.liquido)}</b> · ${Math.abs(d)<0.01?"igual ao estimado":`${brl(Math.abs(d))} ${d>0?"a mais":"a menos"}`}</div>`})():""}${r.ref&&r.ref!==m?`<div class="small muted" style="margin:4px 0">Holerite referente a ${nomeMes(r.ref)}, contado em ${nomeMes(m)}.</div>`:""}
     <div class="tw"><table><tbody>${(r.rubricas||[]).map(x=>`<tr><td>${esc(x.desc)}</td><td class="r num" style="color:${x.lado==="d"?"var(--red)":"inherit"}">${x.lado==="d"?"−":""}${brl(x.valor)}</td></tr>`).join("")||(r.descontos||[]).map(d=>`<tr><td>${esc(d.desc)}</td><td class="r num" style="color:var(--red)">−${brl(d.valor)}</td></tr>`).join("")}</tbody></table></div>
     <div class="row" style="padding:6px 0"><button class="btn sm" data-rdel="${r.id}">Remover</button>${r.confere&&!(r.confere.proventos&&r.confere.descontos&&r.confere.liquido)?'<span class="small neg">A soma das linhas não bateu com os totais do holerite: confira.</span>':(r.origem==="holerite"?'<span class="small pos">✓ Somas conferidas com os totais do holerite</span>':"")}</div></details>`;
   $("#view").innerHTML=`${barraMes(m)}
@@ -831,7 +848,7 @@ function vRendas(){
     <p class="small muted" style="margin-top:-4px">O sistema lê proventos, descontos e líquido, confere as somas e identifica 13º e férias. A leitura acontece no seu computador.</p>
     <div id="hRev"></div>
     ${fontes.map(fo=>{const hs=(M.rendas||[]).filter(r=>r.fonte===fo.id&&r.tipo==="salario");const prev=P.itens.find(i=>i.nome===fo.nome);
-      return `<div class="fonte"><div class="fonte-h"><h3>${esc(fo.nome)}</h3>${hs.length?`<span class="num"><b>${brl(hs.reduce((a,r)=>a+r.liquido,0))}</b></span>`:`<label class="small" style="display:flex;gap:6px;align-items:center">Sem holerite. Valor líquido esperado: <input class="v" inputmode="decimal" data-est="${fo.id}" value="${M.estimativas&&M.estimativas[fo.id]?nf.format(M.estimativas[fo.id]):""}" placeholder="${prev?nf.format(prev.valor):"0,00"}"></label>`}</div>${hs.map(holHTML).join("")}</div>`}).join("")}
+      return `<div class="fonte"><div class="fonte-h"><h3>${esc(fo.nome)} <select class="msel" data-fms="${fo.id}" title="Em que mês do orçamento entra o holerite deste vínculo"><option value="0" ${fo.mesSeguinte?"":"selected"}>holerite conta no próprio mês</option><option value="1" ${fo.mesSeguinte?"selected":""}>holerite conta no mês seguinte</option></select></h3>${hs.length?`<span class="num"><b>${brl(hs.reduce((a,r)=>a+r.liquido,0))}</b></span>`:`<label class="small" style="display:flex;gap:6px;align-items:center">Sem holerite. Valor líquido esperado: <input class="v" inputmode="decimal" data-est="${fo.id}" value="${M.estimativas&&M.estimativas[fo.id]?nf.format(M.estimativas[fo.id]):""}" placeholder="${prev?nf.format(prev.valor):"0,00"}"></label>`}</div>${hs.map(holHTML).join("")}</div>`}).join("")}
   </section>
   <section class="panel"><h2 style="margin-bottom:8px">Renda Renata</h2>
     <label class="small" style="display:flex;gap:8px;align-items:center">Valor recebido em ${nomeMes(m)}: <input class="v" inputmode="decimal" id="rRen" value="${M.renata?nf.format(M.renata):""}" placeholder="0,00"></label></section>
@@ -852,6 +869,7 @@ function vRendas(){
   $("#hAno")?.addEventListener("click",()=>{HOL_ANO=!HOL_ANO;const y=scrollY;vRendas();scrollTo(0,y)});
   $("#hImp").onclick=()=>$("#hImpF").click();
   $("#hImpF").onchange=async e=>{const fs=[...e.target.files];e.target.value="";if(fs.length)await holImportar(fs)};
+  $$("[data-fms]").forEach(sel=>sel.onchange=()=>{const fo=(S.cfg.fontes||[]).find(f=>f.id===sel.dataset.fms);if(fo){fo.mesSeguinte=sel.value==="1";save();toast(`${fo.nome}: holerite conta ${fo.mesSeguinte?"no mês seguinte":"no próprio mês"} (vale para as próximas importações).`)}});
   $$("[data-est]").forEach(i=>i.onchange=()=>{(M.estimativas||={})[i.dataset.est]=parseBR(i.value)||0;atual()});
   $("#rRen").onchange=e=>{M.renata=parseBR(e.target.value)||0;atual()};
   $$("[data-odel]").forEach(b=>b.onclick=()=>{M.outras=M.outras.filter(o=>o.id!==b.dataset.odel);atual()});
@@ -872,29 +890,41 @@ async function holImportar(arquivos){
       for(let p=1;p<=doc.numPages;p++){const pg=await doc.getPage(p),vp=pg.getViewport({scale:1}),tc=await pg.getTextContent();const it=tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({s:i.str,x:i.transform[4],y:vp.height-i.transform[5],w:i.width}));n+=it.length;pags.push({items:it,width:vp.width})}
       if(!n){res.push({nome:f.name,erro:"este PDF não tem texto (foi salvo como imagem). Use o PDF original do portal da empresa."});continue}
       const r=holInterpretar(pags);if(!r.ok){res.push({nome:f.name,erro:"não reconheci a tabela de proventos e descontos.",linhas:r.linhas});continue}
-      res.push({nome:f.name,r,fonte:r.fonte?r.fonte.toLowerCase():(S.cfg.cnpjFonte[r.cnpj]||""),mes:r.mes||mk()});
+      {const fo=r.fonte?r.fonte.toLowerCase():(S.cfg.cnpjFonte[r.cnpj]||"");res.push({nome:f.name,r,fonte:fo,ref:r.mes||"",mes:mesOrcHol(r.mes,fo,r.tipo)||mk()})}
     }catch(e){res.push({nome:f.name,erro:"não foi possível abrir este PDF."})}
   }
   const fontes=S.cfg.fontes||FONTES_PADRAO;
   box.innerHTML=res.map((x,i)=>x.erro?`<div class="alert bad"><b>${esc(x.nome)}:</b> ${esc(x.erro)}${x.linhas?`<details><summary class="small">ver texto extraído</summary><pre class="small" style="white-space:pre-wrap">${esc(fatMascarar(x.linhas.join("\n")))}</pre></details>`:""}</div>`:
     `<div class="alert ${x.r.confere.proventos&&x.r.confere.descontos&&x.r.confere.liquido?"ok":""}"><b>${esc(x.nome)}</b>: bruto ${brl(x.r.bruto)} · descontos ${brl(x.r.descontos)} · <b>líquido ${brl(x.r.liquido)}</b>${x.r.tipo!=="salario"?` · ${x.r.tipo==="13"?"13º salário":"férias"}`:""} ${x.r.confere.proventos&&x.r.confere.descontos&&x.r.confere.liquido?"✓ somas conferidas":"⚠ as somas não bateram: confira"}
       <div class="row" style="margin-top:8px"><label class="small">Vínculo <select data-hf="${i}" style="width:auto"><option value="">Escolha…</option>${fontes.map(f=>`<option value="${f.id}" ${x.fonte===f.id?"selected":""}>${esc(f.nome)}</option>`).join("")}</select></label>
-      <label class="small">Mês <input type="month" data-hm="${i}" value="${x.mes}"></label>
+      <label class="small">Mês do orçamento <input type="month" data-hm="${i}" value="${x.mes}"></label>${x.ref?`<span class="small muted" data-hn="${i}">${x.mes!==x.ref?`holerite de ${nomeMes(x.ref)} → conta em ${nomeMes(x.mes)}`:`holerite de ${nomeMes(x.ref)}`}</span>`:""}
       <label class="small">Tipo <select data-ht="${i}" style="width:auto"><option value="salario" ${x.r.tipo==="salario"?"selected":""}>Salário</option><option value="13" ${x.r.tipo==="13"?"selected":""}>13º</option><option value="ferias" ${x.r.tipo==="ferias"?"selected":""}>Férias</option></select></label></div></div>`).join("")+
     (res.some(x=>!x.erro)?`<div class="row" style="margin:8px 0 14px"><button class="btn primary" id="hConf">Guardar holerites</button><button class="btn" id="hCanc">Cancelar</button></div>`:"");
   $("#hCanc")?.addEventListener("click",()=>box.innerHTML="");
-  $("#hConf")?.addEventListener("click",()=>{
-    let n=0,falta=0;
-    res.forEach((x,i)=>{if(x.erro)return;const f=$(`[data-hf="${i}"]`).value,mes=$(`[data-hm="${i}"]`).value||mk(),tipo=$(`[data-ht="${i}"]`).value;if(!f){falta++;return}
+  /* trocou vínculo ou tipo: recalcula o mês sugerido */
+  res.forEach((x,i)=>{if(x.erro||!x.ref)return;const upd=()=>{const mes=mesOrcHol(x.ref,$(`[data-hf="${i}"]`).value,$(`[data-ht="${i}"]`).value);$(`[data-hm="${i}"]`).value=mes;const n=$(`[data-hn="${i}"]`);if(n)n.textContent=mes!==x.ref?`holerite de ${nomeMes(x.ref)} → conta em ${nomeMes(mes)}`:`holerite de ${nomeMes(x.ref)}`};
+    $(`[data-hf="${i}"]`).addEventListener("change",upd);$(`[data-ht="${i}"]`).addEventListener("change",upd)});
+  $("#hConf")?.addEventListener("click",async()=>{
+    let n=0,falta=0,pulou=0;const resumo=[];
+    if(res.some((x,i)=>!x.erro&&!$(`[data-hf="${i}"]`).value)){alert("Escolha o vínculo de todos os holerites antes de guardar.");return}
+    for(const [i,x] of res.entries()){if(x.erro)continue;const f=$(`[data-hf="${i}"]`).value,mes=$(`[data-hm="${i}"]`).value||mk(),tipo=$(`[data-ht="${i}"]`).value;
       if(x.r.cnpj)S.cfg.cnpjFonte[x.r.cnpj]=f;
       const M=MM(mes);
-      const dup=M.rendas.some(r=>r.origem==="holerite"&&r.fonte===f&&r.tipo===tipo&&Math.abs(r.liquido-x.r.liquido)<0.01);if(dup)return;
+      const dup=M.rendas.some(r=>r.origem==="holerite"&&r.fonte===f&&r.tipo===tipo&&Math.abs(r.liquido-x.r.liquido)<0.01);if(dup){pulou++;continue}
+      /* já existe holerite deste vínculo e tipo no mês? pergunta antes */
+      let herdado=null;const ja=M.rendas.filter(r=>r.fonte===f&&r.tipo===tipo&&r.status==="confirmado"&&r.origem!=="planilha");
+      if(ja.length){const op=await perguntarHolerite({f,tipo,mes,ja,novo:x.r.liquido});if(op==="pular"){pulou++;continue}if(op==="substituir"){herdado=ja.find(r=>r.estimado!=null)?.estimado??null;M.rendas=M.rendas.filter(r=>!ja.includes(r))}}
+      /* o que estava previsto para este vínculo no mês (para comparar com o recebido) */
+      let est=herdado;
+      if(est==null&&!M.rendas.some(r=>r.fonte===f&&r.tipo===tipo&&r.status==="confirmado")){
+        if(tipo==="salario"){est=M.estimativas&&M.estimativas[f]?M.estimativas[f]:(rendasPrevistas(mes).itens.find(it=>it.nome===fonteNome(f)&&it.est)?.valor??null)}
+        else{const pv=M.rendas.filter(r=>r.fonte===f&&r.tipo===tipo&&r.status==="previsto");if(pv.length)est=pv.reduce((a,r)=>a+r.liquido,0)}}
       if(tipo!=="salario")M.rendas=M.rendas.filter(r=>!(r.fonte===f&&r.tipo===tipo&&r.status==="previsto"));
       if(M.hist)M.rendas=M.rendas.filter(r=>!(r.origem==="planilha"&&r.fonte===f&&r.tipo===tipo));
-      if(M.estimativas)delete M.estimativas[f];
-      M.rendas.push({id:uid4(),fonte:f,tipo,bruto:x.r.bruto,descontos:x.r.rubricas.filter(r=>r.lado==="d").map(r=>({desc:r.desc,valor:r.valor})),rubricas:x.r.rubricas,liquido:x.r.liquido,origem:"holerite",status:"confirmado",confere:x.r.confere});n++});
-    if(falta){alert(`Escolha o vínculo de ${falta} holerite(s) antes de guardar.`);return}
-    save();toast(`${n} holerite(s) guardado(s)`);vRendas();
+      if(M.estimativas&&tipo==="salario")delete M.estimativas[f];
+      M.rendas.push({id:uid4(),fonte:f,tipo,ref:x.ref||null,estimado:est!=null?r2(est):null,bruto:x.r.bruto,descontos:x.r.rubricas.filter(r=>r.lado==="d").map(r=>({desc:r.desc,valor:r.valor})),rubricas:x.r.rubricas,liquido:x.r.liquido,origem:"holerite",status:"confirmado",confere:x.r.confere});n++;
+      if(est!=null){const d=r2(x.r.liquido-est);resumo.push(`${fonteNome(f)}${tipo!=="salario"?(tipo==="13"?" 13º":" férias"):""} (${nomeMes(mes)}): ${Math.abs(d)<0.01?"igual ao estimado":`${brl(Math.abs(d))} ${d>0?"a mais":"a menos"} que o estimado`}`)}}
+    save();toast(`${n} holerite(s) guardado(s)${pulou?`, ${pulou} não guardado(s)`:""}${resumo.length?". "+resumo.join(" · "):""}`);vRendas();
   });
 }
 
